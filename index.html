@@ -420,17 +420,23 @@
     .site-title-button {
       display: inline-flex; align-items: center; gap: 9px;
       transform: none; border-radius: 9px; padding: 5px 8px;
+      cursor: default; user-select: none;
+    }
+    .site-title-button .site-title-word {
+      display: inline-flex; align-items: center; justify-content: center;
+      border: 0; border-radius: 6px; padding: 3px 4px; margin: -3px -4px;
+      background: transparent; color: inherit; font: inherit; line-height: inherit;
       cursor: pointer; transition: background .2s ease, transform .2s ease;
     }
-    .site-title-button:hover { background: rgba(53,217,182,.08); transform: translateY(-1px); }
-    .site-title-button:focus { outline: none; }
-    .site-title-button:focus-visible { outline: 2px solid var(--bright-teal) !important; outline-offset: 3px; }
+    .site-title-button .site-title-word:hover { background: rgba(53,217,182,.08); transform: translateY(-1px); }
+    .site-title-button .site-title-word:focus { outline: none; }
+    .site-title-button .site-title-word:focus-visible { outline: 2px solid var(--bright-teal) !important; outline-offset: 3px; }
     .site-title-button .brand-mark {
       width: 31px; height: 31px; color: var(--bright-teal);
       filter: drop-shadow(0 0 7px rgba(53,217,182,.34));
       transition: transform .45s ease;
     }
-    .site-title-button:hover .brand-mark { transform: rotate(30deg); }
+    .site-title-button .site-title-word:hover ~ .brand-mark { transform: rotate(30deg); }
     .site-title-button .sw { font-size: 1.7em; margin: 0; letter-spacing: -.12em; }
     .sidebar a {
       border-radius: 8px; margin: 3px 0; padding: 9px 12px;
@@ -627,7 +633,7 @@
       filter: drop-shadow(0 0 5px rgba(53,217,182,.38)) drop-shadow(0 0 13px rgba(53,217,182,.18));
       will-change: transform;
     }
-    .site-title-button:hover .brand-mark {
+    .site-title-button .site-title-word:hover ~ .brand-mark {
       filter: drop-shadow(0 0 8px rgba(53,217,182,.78)) drop-shadow(0 0 18px rgba(53,217,182,.32));
     }
     @keyframes snowflakeOrbit {
@@ -754,7 +760,7 @@
   
     /* Final small quality-of-life refinements */
     .grid a:focus-visible, .grid div:focus-visible, .sidebar a:focus-visible, .category-name button:focus-visible,
-    .site-title-button:focus-visible, .menu-toggle:focus-visible, #backToTop:focus-visible {
+    .site-title-button .site-title-word:focus-visible, .menu-toggle:focus-visible, #backToTop:focus-visible {
       outline:2px solid var(--bright-teal); outline-offset:3px;
     }
     img.lazy { content-visibility:auto; }
@@ -771,12 +777,12 @@
   
   <nav class="sidebar" id="sidebar" aria-label="Main navigation">
     <div class="sidebar-header">
-      <button class="site-title-button" data-navigation="home" aria-label="Stelios Winters home">
+      <div class="site-title-button">
         <svg class="brand-mark" viewBox="0 0 48 48" aria-hidden="true">
           <path d="M24 4v40M6.7 14l34.6 20M6.7 34L41.3 14M17 8l7 7 7-7M17 40l7-7 7 7M7 21l10-1 1-10M41 27l-10 1-1 10M7 27l10 1 1 10M41 21l-10-1-1-10" fill="none" stroke="currentColor" stroke-width="2.5" stroke-linecap="round" stroke-linejoin="round"/>
           <circle cx="24" cy="24" r="3.1" fill="currentColor"/>
-        </svg><span class="sw">SW</span>
-      </button>
+        </svg><button type="button" class="site-title-word" data-navigation="home" aria-label="Stelios Winters home"><span class="sw">SW</span></button>
+      </div>
     </div>
     <div class="search-container">
       <input type="search" id="searchInput" placeholder="Search projects..." aria-label="Search projects" autocomplete="off">

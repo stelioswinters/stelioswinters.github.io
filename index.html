@@ -436,7 +436,7 @@
       filter: drop-shadow(0 0 7px rgba(53,217,182,.34));
       transition: transform .45s ease;
     }
-    .site-title-button .site-title-word:hover ~ .brand-mark { transform: rotate(30deg); }
+    .site-title-button:has(.site-title-word:hover) .brand-mark { transform: rotate(30deg); }
     .site-title-button .sw { font-size: 1.7em; margin: 0; letter-spacing: -.12em; }
     .sidebar a {
       border-radius: 8px; margin: 3px 0; padding: 9px 12px;
@@ -633,7 +633,7 @@
       filter: drop-shadow(0 0 5px rgba(53,217,182,.38)) drop-shadow(0 0 13px rgba(53,217,182,.18));
       will-change: transform;
     }
-    .site-title-button .site-title-word:hover ~ .brand-mark {
+    .site-title-button:has(.site-title-word:hover) .brand-mark {
       filter: drop-shadow(0 0 8px rgba(53,217,182,.78)) drop-shadow(0 0 18px rgba(53,217,182,.32));
     }
     @keyframes snowflakeOrbit {

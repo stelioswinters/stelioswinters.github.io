@@ -353,28 +353,12 @@ jobs:
           console.log('Static GitHub Pages preflight passed: '+files.length+' files, '+htmlFiles.length+' HTML pages, '+appShells.length+' app routes, '+thumbnailManifest.length+' thumbnails; release '+marker.version+'.');
           NODE
 
-      - name: Switch GitHub Pages to Actions publishing and clear the custom domain
-        env:
-          GH_TOKEN: ${{ github.token }}
+      - name: Confirm one-time GitHub Pages settings
         shell: bash
         run: |
           set -Eeuo pipefail
-          current="$(gh api "repos/$GITHUB_REPOSITORY/pages" --jq '[.build_type, (.cname // ""), (.https_enforced | tostring)] | @tsv')"
-          IFS=$'\t' read -r build_type custom_domain https_enforced <<< "$current"
-          if [[ "$build_type" != "workflow" || -n "$custom_domain" || "$https_enforced" != "true" ]]; then
-            payload='{"build_type":"workflow","cname":null,"https_enforced":true}'
-            if ! printf '%s' "$payload" | gh api --method PUT "repos/$GITHUB_REPOSITORY/pages" --input -; then
-              echo "::error::This GitHub workflow token cannot modify Pages administration settings. Open repository Settings > Pages, select GitHub Actions under Build and deployment, remove stelioswinters.com under Custom domain, and keep Enforce HTTPS enabled. Then rerun this workflow."
-              exit 1
-            fi
-          fi
-          current="$(gh api "repos/$GITHUB_REPOSITORY/pages" --jq '[.build_type, (.cname // ""), (.https_enforced | tostring)] | @tsv')"
-          IFS=$'\t' read -r build_type custom_domain https_enforced <<< "$current"
-          [[ "$build_type" == "workflow" ]] || { echo "::error::Pages is not configured for GitHub Actions publishing."; exit 1; }
-          [[ -z "$custom_domain" ]] || { echo "::error::A custom domain is still configured: $custom_domain"; exit 1; }
-          [[ "$https_enforced" == "true" ]] || { echo "::error::HTTPS enforcement is not enabled."; exit 1; }
-          echo "GitHub Pages Actions publishing, default hostname and HTTPS verified."
-
+          echo "Before publishing, Settings > Pages must use GitHub Actions as the source, have no custom domain, and have Enforce HTTPS enabled."
+          echo "The deployment URL is checked after the GitHub Pages deployment action."
       - name: Confirm GitHub Pages workflow configuration
         uses: actions/configure-pages@v5
 
@@ -393,6 +377,8 @@ jobs:
       pages: write
       id-token: write
     environment:
+    outputs:
+      page_url: ${{ steps.deployment.outputs.page_url }}
       name: github-pages
       url: ${{ steps.deployment.outputs.page_url }}
     steps:
@@ -408,6 +394,7 @@ jobs:
       contents: read
     env:
       EXPECTED_SOURCE: ${{ needs.build.outputs.source_sha }}
+      DEPLOYED_PAGE_URL: ${{ needs.deploy.outputs.page_url }}
     steps:
       - name: Verify root, release marker and source commit
         shell: bash
@@ -415,6 +402,8 @@ jobs:
           set -Eeuo pipefail
           node --input-type=module <<'NODE'
           const expected = process.env.EXPECTED_SOURCE;
+          const deployed = (process.env.DEPLOYED_PAGE_URL || '').replace(/\\/?$/, '/');
+          if (deployed !== 'https://stelioswinters.github.io/') throw new Error('GitHub Pages is still configured for a custom hostname: ' + deployed + '. Remove the custom domain in Settings > Pages and keep Enforce HTTPS enabled.');
           const root = 'https://stelioswinters.github.io';
           async function get(url, attempts = 36) {
             let last = 'not checked';

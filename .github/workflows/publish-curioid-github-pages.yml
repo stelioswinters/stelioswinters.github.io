@@ -1,4 +1,4 @@
-name: Publish CURIOID on GitHub Pages (single verified release)
+name: Publish CURIOID on GitHub Pages (sandbox origin normalized)
 
 on:
   push:

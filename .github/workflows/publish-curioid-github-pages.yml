@@ -1,4 +1,4 @@
-name: Publish CURIOID on GitHub Pages (root canonical assertion fixed)
+name: Publish CURIOID on GitHub Pages (homepage canonical gate fixed)
 
 on:
   push:

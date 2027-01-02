@@ -60,6 +60,7 @@ jobs:
           echo "CURIOID_SOURCE_SHA=$source_sha" >> "$GITHUB_ENV"
           echo "source_sha=$source_sha" >> "$GITHUB_OUTPUT"
           echo "CF_PAGES_COMMIT_SHA=$source_sha" >> "$GITHUB_ENV"
+          node --check .github/scripts/prepare-github-pages.mjs
           bash .github/scripts/build-curioid-pages.sh
           node --check .github/scripts/prepare-github-pages.mjs
           node .github/scripts/prepare-github-pages.mjs website/v2/dist "$GITHUB_WORKSPACE/source"

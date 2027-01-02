@@ -402,7 +402,7 @@ jobs:
           set -Eeuo pipefail
           node --input-type=module <<'NODE'
           const expected = process.env.EXPECTED_SOURCE;
-          const deployed = (process.env.DEPLOYED_PAGE_URL || '').replace(/\\/?$/, '/');
+          const deployed = (process.env.DEPLOYED_PAGE_URL || '').replace(/\/?$/, '/');
           if (deployed !== 'https://stelioswinters.github.io/') throw new Error('GitHub Pages is still configured for a custom hostname: ' + deployed + '. Remove the custom domain in Settings > Pages and keep Enforce HTTPS enabled.');
           const root = 'https://stelioswinters.github.io';
           async function get(url, attempts = 36) {

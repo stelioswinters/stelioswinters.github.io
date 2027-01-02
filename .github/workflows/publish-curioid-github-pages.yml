@@ -56,8 +56,9 @@ jobs:
         shell: bash
         env:
           CURIOID_GITHUB_FULL_QA: "1"
-          CF_PAGES: "1"
-          CF_PAGES_BRANCH: main
+          CURIOID_GITHUB_PAGES: "1"
+          CURIOID_SOURCE_BRANCH: main
+          CURIOID_DEPLOYMENT_URL: https://stelioswinters.github.io/
         run: |
           set -Eeuo pipefail
           source_sha="$(git rev-parse HEAD)"
@@ -66,7 +67,6 @@ jobs:
           export CURIOID_DEPLOYMENT_URL="https://stelioswinters.github.io/"
           echo "CURIOID_SOURCE_SHA=$source_sha" >> "$GITHUB_ENV"
           echo "source_sha=$source_sha" >> "$GITHUB_OUTPUT"
-          echo "CF_PAGES_COMMIT_SHA=$source_sha" >> "$GITHUB_ENV"
           node --check .github/scripts/prepare-github-pages.mjs
           bash .github/scripts/build-curioid-pages.sh
           node .github/scripts/prepare-github-pages.mjs website/v2/dist "$GITHUB_WORKSPACE/source"
@@ -128,7 +128,6 @@ jobs:
           import fs from 'node:fs';
           import path from 'node:path';
           const root = path.resolve('site');
-          const forbidden = /cloudflare|pages\.dev|CF_PAGES|edge-security-policy|_worker\.js/i;
           const walk = (dir) => fs.readdirSync(dir, {withFileTypes:true}).flatMap(entry => {
             const file = path.join(dir, entry.name);
             return entry.isDirectory() ? walk(file) : [file];

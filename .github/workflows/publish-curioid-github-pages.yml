@@ -74,6 +74,7 @@ jobs:
           node --check website/v2/dist/service-worker-current.js
           test -s website/v2/dist/index.html
           test -s website/v2/dist/curioid-release.json
+          test -s website/v2/dist/.well-known/curioid-release.json
           test -s website/v2/dist/service-worker-current.js
           test -s website/v2/dist/manifest.webmanifest
           test -s website/v2/dist/apps/doors98/index.html
@@ -82,7 +83,7 @@ jobs:
           test ! -e website/v2/dist/_headers
           test ! -e website/v2/dist/_redirects
 
-      - name: Preserve the existing creator homepage
+      - name: Preserve the existing Creator homepage and enforce strict CSP
         shell: bash
         run: |
           set -Eeuo pipefail
@@ -96,17 +97,35 @@ jobs:
           fi
           node --input-type=module <<'NODE'
           import fs from 'node:fs';
-          import { createHash } from 'node:crypto';
+          import {createHash} from 'node:crypto';
           const file = process.env.RUNNER_TEMP + '/creator/index.html';
           let html = fs.readFileSync(file, 'utf8');
-          for (const oldOrigin of ['https://www.stelioswinters.com/curioid/','https://stelioswinters.com/curioid/','http://www.stelioswinters.com/curioid/','http://stelioswinters.com/curioid/']) {
-            html = html.replaceAll(oldOrigin, 'https://stelioswinters.github.io/');
-          }
-          for (const oldOrigin of ['https://www.stelioswinters.com/','https://stelioswinters.com/','http://www.stelioswinters.com/','http://stelioswinters.com/']) {
-            html = html.replaceAll(oldOrigin, 'https://stelioswinters.github.io/creator/');
-          }
-          html = html.replace(/<link([^>]*rel=["']canonical["'][^>]*)>/i, '<link rel="canonical" href="https://stelioswinters.github.io/creator/">');
-          html = html.replace(/<meta([^>]*property=["']og:url["'][^>]*)>/i, '<meta property="og:url" content="https://stelioswinters.github.io/creator/">');
+          for (const oldOrigin of [
+            'https://www.stelioswinters.com/curioid/',
+            'https://stelioswinters.com/curioid/',
+            'http://www.stelioswinters.com/curioid/',
+            'http://stelioswinters.com/curioid/'
+          ]) html = html.replaceAll(oldOrigin, 'https://stelioswinters.github.io/');
+          for (const oldOrigin of [
+            'https://www.stelioswinters.com/',
+            'https://stelioswinters.com/',
+            'http://www.stelioswinters.com/',
+            'http://stelioswinters.com/'
+          ]) html = html.replaceAll(oldOrigin, 'https://stelioswinters.github.io/creator/');
+          let canonicalCount = 0;
+          html = html.replace(/<link\b[^>]*>/gi, tag => {
+            if (!/\brel\s*=\s*(["'])canonical\1/i.test(tag)) return tag;
+            canonicalCount += 1;
+            return canonicalCount === 1 ? '<link rel="canonical" href="https://stelioswinters.github.io/creator/">' : '';
+          });
+          if (!canonicalCount) html = html.replace(/<head\b[^>]*>/i, tag => tag + '<link rel="canonical" href="https://stelioswinters.github.io/creator/">');
+          let ogCount = 0;
+          html = html.replace(/<meta\b[^>]*>/gi, tag => {
+            if (!/\bproperty\s*=\s*(["'])og:url\1/i.test(tag)) return tag;
+            ogCount += 1;
+            return ogCount === 1 ? '<meta property="og:url" content="https://stelioswinters.github.io/creator/">' : '';
+          });
+          if (!ogCount) html = html.replace(/<head\b[^>]*>/i, tag => tag + '<meta property="og:url" content="https://stelioswinters.github.io/creator/">');
           if (!html.includes('creator-curioid-return')) {
             const nav = '<a class="creator-curioid-return" href="/" aria-label="Return to CURIOID">← CURIOID</a><style>.creator-curioid-return{position:fixed;right:16px;top:14px;z-index:9999;padding:9px 13px;border:1px solid rgba(53,217,182,.45);border-radius:8px;background:#101816;color:#8cebd6;font:600 12px Arial,sans-serif;letter-spacing:.08em;text-decoration:none}.creator-curioid-return:hover{background:#17312d}</style>';
             html = html.replace(/<body\b[^>]*>/i, match => match + nav);
@@ -119,14 +138,20 @@ jobs:
               return !type || ['text/javascript','application/javascript','module'].includes(type.toLowerCase());
             })
             .map(match => "'" + sha256(match[2]) + "'");
-          const styles = [...html.matchAll(/<style\b[^>]*>([\s\S]*?)<\/style\s*>/gi)]
+          const styles = [...html.matchAll(/<style\b[^>]*>([\s\S]*?)<\/style\s*>/gi)
             .map(match => "'" + sha256(match[1]) + "'");
           if (!scripts.length || !styles.length) throw new Error('Creator page must retain its reviewed inline script and style blocks.');
+          const frameGuard = fs.readFileSync('source/website/v2/dist/github-pages-frame-guard.js');
+          const guardSri = 'sha384-' + createHash('sha384').update(frameGuard).digest('base64');
+          const guardTag = '<script src="/github-pages-frame-guard.js" integrity="' + guardSri + '" crossorigin="anonymous" defer></script>';
+          html = html.replace(/<script\b[^>]*src=["']\/github-pages-frame-guard\.js["'][^>]*><\/script>/gi, '');
+          html = html.replace(/<\/head>/i, guardTag + '</head>');
           const csp = [
             "default-src 'self'",
             "base-uri 'self'",
             "object-src 'none'",
             "script-src 'self' " + scripts.join(' '),
+            "script-src-attr 'none'",
             "style-src 'self' " + styles.join(' '),
             "style-src-attr 'none'",
             "img-src 'self' data: https://ih0.redbubble.net https://ih1.redbubble.net https://img.youtube.com https://i.ytimg.com https://img.itch.zone https://m.media-amazon.com https://public-files.gumroad.com",
@@ -145,11 +170,15 @@ jobs:
           if (!/name=["']referrer["']/i.test(html)) {
             html = html.replace(/<head\b[^>]*>/i, match => match + '<meta name="referrer" content="strict-origin-when-cross-origin">');
           }
-          if (!html.includes('github-pages-frame-guard.js')) {
-            html = html.replace(/<\/head>/i, '<script src="/github-pages-frame-guard.js" defer></script></head>');
+          if (html.includes('https://stelioswinters.com/') || html.includes('https://www.stelioswinters.com/')) {
+            throw new Error('Creator page still contains a retired absolute creator URL.');
           }
-          if (html.includes('https://stelioswinters.com/')) throw new Error('Creator page still contains a retired absolute creator URL.');
-          if (html.includes('https://stelioswinters.com/curioid/')) throw new Error('Creator page still points to the retired CURIOID route.');
+          if (html.includes('https://stelioswinters.com/curioid/')) {
+            throw new Error('Creator page still points to the retired CURIOID route.');
+          }
+          if (!html.includes('href="https://stelioswinters.github.io/creator/"')) {
+            throw new Error('Creator canonical URL was not installed.');
+          }
           fs.writeFileSync(file, html);
           NODE
 
@@ -177,7 +206,6 @@ jobs:
           import path from 'node:path';
           import http from 'node:http';
           import {createRequire} from 'node:module';
-          import {fileURLToPath} from 'node:url';
           const root = path.resolve('site');
           const require = createRequire(path.resolve('source/website/v2/package.json'));
           const {chromium} = require('playwright');
@@ -203,8 +231,7 @@ jobs:
               response.setHeader('X-Content-Type-Options','nosniff');
               if (path.basename(file)==='service-worker-current.js') response.setHeader('Service-Worker-Allowed','/');
               if (path.extname(file).toLowerCase()==='.html') {
-                let html = fs.readFileSync(file,'utf8');
-                html = html.replace(/;\s*upgrade-insecure-requests/gi,'');
+                const html = fs.readFileSync(file,'utf8').replace(/;\s*upgrade-insecure-requests/gi,'');
                 response.end(request.method==='HEAD'?'':html);
               } else {
                 const stream=fs.createReadStream(file);
@@ -267,23 +294,63 @@ jobs:
           import fs from 'node:fs';
           import path from 'node:path';
           const root = path.resolve('site');
-          const forbidden = new RegExp([['cloud','flare'].join(''),'pages\\.dev',['CF','_PAGES'].join(''),'static-security-policy',['_','worker.js'].join('')].join('|'),'i');
-          const walk = (dir) => fs.readdirSync(dir, {withFileTypes:true}).flatMap(entry => {
-            const file = path.join(dir, entry.name);
-            return entry.isDirectory() ? walk(file) : [file];
+          const origin = 'https://stelioswinters.github.io';
+          const forbidden = new RegExp([
+            ['cloud','flare'].join(''),
+            'pages\\.dev',
+            ['CF','_PAGES'].join(''),
+            'static-security-policy',
+            'edge-security-policy',
+            'x-curioid-edge',
+            ['_','worker.js'].join('')
+          ].join('|'),'i');
+          const walk = (dir) => fs.readdirSync(dir,{withFileTypes:true}).flatMap(entry => {
+            const file=path.join(dir,entry.name);
+            return entry.isDirectory()?walk(file):[file];
           });
-          const violations = [];
-          for (const file of walk(root)) {
-            if (!/\.(?:html?|js|mjs|css|json|txt|xml|svg|webmanifest|md)$/i.test(file)) continue;
-            if (forbidden.test(fs.readFileSync(file, 'utf8'))) violations.push(path.relative(root,file));
+          const files=walk(root);
+          const violations=[];
+          const htmlFiles=files.filter(file => /\\.html?$/i.test(file));
+          for (const file of files) {
+            if (!/\\.(?:html?|js|mjs|css|json|txt|xml|svg|webmanifest|md)$/i.test(file)) continue;
+            const source=fs.readFileSync(file,'utf8');
+            if (forbidden.test(source)) violations.push(path.relative(root,file));
+            if (/https?:\\/\\/(?:www\\.)?stelioswinters\\.com/i.test(source)) violations.push(path.relative(root,file)+' (retired creator origin)');
           }
-          if (violations.length) throw new Error('Legacy hosting dependency found: ' + violations.slice(0,30).join(', '));
-          const marker = JSON.parse(fs.readFileSync(path.join(root,'curioid-release.json'), 'utf8'));
-          if (marker.platform !== 'GitHub Pages' || marker.commit !== process.env.CURIOID_SOURCE_SHA) throw new Error('Release marker is not bound to the exact CURIOID source commit.');
-          const manifest = JSON.parse(fs.readFileSync(path.join(root,'manifest.webmanifest'), 'utf8'));
-          if (manifest.scope !== '/' || manifest.start_url !== '/') throw new Error('PWA root scope is not correct.');
-          if (fs.existsSync(path.join(root,'_worker.js')) || fs.existsSync(path.join(root,'_headers')) || fs.existsSync(path.join(root,'_redirects')) || fs.existsSync(path.join(root,'CNAME'))) throw new Error('A host-specific file remains in the static publication.');
-          console.log('Static GitHub Pages preflight passed. ' + walk(root).length + ' files; release ' + marker.version + '.');
+          if (violations.length) throw new Error('Legacy hosting references remain: '+violations.slice(0,40).join(', '));
+          const marker=JSON.parse(fs.readFileSync(path.join(root,'curioid-release.json'),'utf8'));
+          const markerWellKnown=JSON.parse(fs.readFileSync(path.join(root,'.well-known/curioid-release.json'),'utf8'));
+          if (marker.platform!=='GitHub Pages'||marker.commit!==process.env.CURIOID_SOURCE_SHA) throw new Error('Release marker is not bound to the exact CURIOID source commit.');
+          if (JSON.stringify(marker)!==JSON.stringify(markerWellKnown)) throw new Error('Root and well-known release markers do not match.');
+          const manifest=JSON.parse(fs.readFileSync(path.join(root,'manifest.webmanifest'),'utf8'));
+          if (manifest.scope!=='/'||manifest.start_url!=='/'||manifest.id!=='/') throw new Error('PWA manifest is not configured for the GitHub Pages root.');
+          if (!fs.existsSync(path.join(root,'service-worker-current.js'))) throw new Error('The browser PWA service worker is missing.');
+          const thumbnailManifest=JSON.parse(fs.readFileSync(path.join(root,'app-thumbnails/manifest.json'),'utf8'));
+          if (!Array.isArray(thumbnailManifest)||thumbnailManifest.length!==59) throw new Error('Expected all 59 experience thumbnails; found '+(thumbnailManifest?.length ?? 'invalid manifest')+'.');
+          const appShells=htmlFiles.filter(file => path.relative(root,file).split(path.sep).join('/').startsWith('apps/') && file.endsWith('/index.html'));
+          if (appShells.length!==59) throw new Error('Expected 59 compiled app shells; found '+appShells.length+'.');
+          for (const file of ['_worker.js','_headers','_redirects','CNAME','static-security-policy.json','edge-security-policy.json']) {
+            if (fs.existsSync(path.join(root,file))) throw new Error('Host-specific file remains in the publishing root: '+file);
+          }
+          function routeFor(file) {
+            const rel=path.relative(root,file).split(path.sep).join('/');
+            if (rel==='index.html') return '/';
+            if (rel.endsWith('/index.html')) return '/'+rel.slice(0,-'index.html'.length);
+            if (rel==='duo.html') return '/apps/duo/';
+            return '/'+rel;
+          }
+          for (const file of htmlFiles) {
+            const html=fs.readFileSync(file,'utf8');
+            const canonical=(html.match(/<link\\b[^>]*rel=["']canonical["'][^>]*>/i)||[])[0]||'';
+            const href=(canonical.match(/\\bhref=["']([^"']+)["']/i)||[])[1]||'';
+            if (href!==origin+routeFor(file)) throw new Error('Incorrect canonical route in '+path.relative(root,file)+': '+href);
+          }
+          const homepage=fs.readFileSync(path.join(root,'index.html'),'utf8');
+          if (!homepage.includes('id="all-experiences"')) throw new Error('The separate ALL shortcut is missing.');
+          if (homepage.includes('href="/curioid/')) throw new Error('A stale nested CURIOID path remains in the homepage.');
+          const creator=fs.readFileSync(path.join(root,'creator/index.html'),'utf8');
+          if (!creator.includes('creator-curioid-return')||!creator.includes('href="https://stelioswinters.github.io/creator/"')) throw new Error('The preserved Creator page or return navigation is missing.');
+          console.log('Static GitHub Pages preflight passed: '+files.length+' files, '+htmlFiles.length+' HTML pages, '+appShells.length+' app routes, '+thumbnailManifest.length+' thumbnails; release '+marker.version+'.');
           NODE
 
       - name: Switch GitHub Pages to Actions publishing and clear the custom domain
@@ -292,15 +359,21 @@ jobs:
         shell: bash
         run: |
           set -Eeuo pipefail
-          if ! gh api --method PUT "repos/${GITHUB_REPOSITORY}/pages" --input - <<'JSON'
-          {"build_type":"workflow","cname":null,"https_enforced":true}
-          JSON
-          then
-            echo "::error::GitHub's GITHUB_TOKEN cannot change Pages administration settings on this repository. Open Settings > Pages, select GitHub Actions as the Build and deployment source, remove stelioswinters.com under Custom domain, and keep Enforce HTTPS enabled. Then rerun this workflow."
-            exit 1
+          current="$(gh api "repos/$GITHUB_REPOSITORY/pages" --jq '[.build_type, (.cname // ""), (.https_enforced | tostring)] | @tsv')"
+          IFS=$'\t' read -r build_type custom_domain https_enforced <<< "$current"
+          if [[ "$build_type" != "workflow" || -n "$custom_domain" || "$https_enforced" != "true" ]]; then
+            payload='{"build_type":"workflow","cname":null,"https_enforced":true}'
+            if ! printf '%s' "$payload" | gh api --method PUT "repos/$GITHUB_REPOSITORY/pages" --input -; then
+              echo "::error::This GitHub workflow token cannot modify Pages administration settings. Open repository Settings > Pages, select GitHub Actions under Build and deployment, remove stelioswinters.com under Custom domain, and keep Enforce HTTPS enabled. Then rerun this workflow."
+              exit 1
+            fi
           fi
-          page_config="$(gh api "repos/${GITHUB_REPOSITORY}/pages" --jq '[.build_type, (.cname // ""), (.https_enforced | tostring)] | @tsv')"
-          IFS=
+          current="$(gh api "repos/$GITHUB_REPOSITORY/pages" --jq '[.build_type, (.cname // ""), (.https_enforced | tostring)] | @tsv')"
+          IFS=$'\t' read -r build_type custom_domain https_enforced <<< "$current"
+          [[ "$build_type" == "workflow" ]] || { echo "::error::Pages is not configured for GitHub Actions publishing."; exit 1; }
+          [[ -z "$custom_domain" ]] || { echo "::error::A custom domain is still configured: $custom_domain"; exit 1; }
+          [[ "$https_enforced" == "true" ]] || { echo "::error::HTTPS enforcement is not enabled."; exit 1; }
+          echo "GitHub Pages Actions publishing, default hostname and HTTPS verified."
 
       - name: Confirm GitHub Pages workflow configuration
         uses: actions/configure-pages@v5
@@ -342,237 +415,46 @@ jobs:
           set -Eeuo pipefail
           node --input-type=module <<'NODE'
           const expected = process.env.EXPECTED_SOURCE;
-          const urls = [
-            'https://stelioswinters.github.io/',
-            'https://stelioswinters.github.io/curioid-release.json',
-            'https://stelioswinters.github.io/manifest.webmanifest',
-            'https://stelioswinters.github.io/apps/doors98/',
-            'https://stelioswinters.github.io/workbench/',
-            'https://stelioswinters.github.io/creator/',
-          ];
-          const failures = [];
-          for (const url of urls) {
-            const response = await fetch(url, {cache:'no-store', signal:AbortSignal.timeout(15000)});
-            if (!response.ok) failures.push(url + ' returned HTTP ' + response.status);
-            if (url.endsWith('curioid-release.json') && response.ok) {
-              const marker = await response.json();
-              if (marker.platform !== 'GitHub Pages' || marker.commit !== expected) failures.push('release marker source mismatch: ' + marker.commit);
+          const root = 'https://stelioswinters.github.io';
+          async function get(url, attempts = 36) {
+            let last = 'not checked';
+            for (let attempt=0; attempt<attempts; attempt++) {
+              try {
+                const response = await fetch(url,{cache:'no-store',signal:AbortSignal.timeout(15000)});
+                if (response.ok) return response;
+                last = 'HTTP '+response.status;
+              } catch (error) { last=String(error); }
+              await new Promise(resolve => setTimeout(resolve,10000));
             }
-            if (url.endsWith('manifest.webmanifest') && response.ok) {
-              const manifest = await response.json();
-              if (manifest.scope !== '/' || manifest.start_url !== '/') failures.push('manifest does not use root scope');
-            }
+            throw new Error(url+' was not ready: '+last);
           }
-          if (failures.length) throw new Error('Live GitHub Pages verification failed: ' + failures.join('; '));
-          console.log('LIVE VERIFIED: GitHub Pages root, release marker, manifest, Doors98, Workbench and preserved Creator route all respond for source ' + expected + '.');
-          NODE
-\t' read -r build_type custom_domain https_enforced <<< "$page_config"
-          [[ "$build_type" == "workflow" ]] || { echo "::error::Pages did not switch to GitHub Actions publishing."; exit 1; }
-          [[ -z "$custom_domain" ]] || { echo "::error::The legacy custom domain is still configured: $custom_domain"; exit 1; }
-          [[ "$https_enforced" == "true" ]] || { echo "::error::GitHub Pages HTTPS enforcement is not enabled."; exit 1; }
-          echo "GitHub Pages is configured for Actions publishing, the default github.io hostname and HTTPS."
-
-      - name: Confirm GitHub Pages workflow configuration
-        uses: actions/configure-pages@v5
-
-      - name: Upload the verified static site
-        uses: actions/upload-pages-artifact@v4
-        with:
-          path: site
-          include-hidden-files: true
-          retention-days: 7
-
-  deploy:
-    name: Deploy verified artifact to GitHub Pages
-    runs-on: ubuntu-latest
-    needs: build
-    permissions:
-      pages: write
-      id-token: write
-    environment:
-      name: github-pages
-      url: ${{ steps.deployment.outputs.page_url }}
-    steps:
-      - name: Deploy Pages artifact
-        id: deployment
-        uses: actions/deploy-pages@v4
-
-  verify:
-    name: Verify the exact live GitHub Pages release
-    runs-on: ubuntu-latest
-    needs: [build, deploy]
-    permissions:
-      contents: read
-    env:
-      EXPECTED_SOURCE: ${{ needs.build.outputs.source_sha }}
-    steps:
-      - name: Verify root, release marker and source commit
-        shell: bash
-        run: |
-          set -Eeuo pipefail
-          node --input-type=module <<'NODE'
-          const expected = process.env.EXPECTED_SOURCE;
+          const markerResponse = await get(root+'/curioid-release.json');
+          const marker = await markerResponse.json();
+          if (marker.platform!=='GitHub Pages'||marker.commit!==expected) throw new Error('Live release marker source mismatch: expected '+expected+', received '+marker.commit);
+          const wellKnownResponse = await get(root+'/.well-known/curioid-release.json');
+          const wellKnown = await wellKnownResponse.json();
+          if (wellKnown.commit!==expected||wellKnown.platform!=='GitHub Pages') throw new Error('Well-known release marker does not match the deployed source commit.');
+          const manifestResponse = await get(root+'/manifest.webmanifest');
+          const manifest = await manifestResponse.json();
+          if (manifest.start_url!=='/'||manifest.scope!=='/'||manifest.id!=='/') throw new Error('Live PWA manifest does not use the root scope.');
           const urls = [
-            'https://stelioswinters.github.io/',
-            'https://stelioswinters.github.io/curioid-release.json',
-            'https://stelioswinters.github.io/manifest.webmanifest',
-            'https://stelioswinters.github.io/apps/doors98/',
-            'https://stelioswinters.github.io/workbench/',
-            'https://stelioswinters.github.io/creator/',
+            root+'/',
+            root+'/apps/doors98/',
+            root+'/workbench/',
+            root+'/creator/',
+            root+'/service-worker-current.js',
+            root+'/robots.txt',
+            root+'/sitemap.xml',
           ];
-          const failures = [];
           for (const url of urls) {
-            const response = await fetch(url, {cache:'no-store', signal:AbortSignal.timeout(15000)});
-            if (!response.ok) failures.push(url + ' returned HTTP ' + response.status);
-            if (url.endsWith('curioid-release.json') && response.ok) {
-              const marker = await response.json();
-              if (marker.platform !== 'GitHub Pages' || marker.commit !== expected) failures.push('release marker source mismatch: ' + marker.commit);
-            }
-            if (url.endsWith('manifest.webmanifest') && response.ok) {
-              const manifest = await response.json();
-              if (manifest.scope !== '/' || manifest.start_url !== '/') failures.push('manifest does not use root scope');
-            }
+            const response=await get(url,12);
+            if (!response.ok) throw new Error(url+' returned HTTP '+response.status);
           }
-          if (failures.length) throw new Error('Live GitHub Pages verification failed: ' + failures.join('; '));
-          console.log('LIVE VERIFIED: GitHub Pages root, release marker, manifest, Doors98, Workbench and preserved Creator route all respond for source ' + expected + '.');
-          NODE
-\t' read -r build_type custom_domain https_enforced <<< "$page_config"
-          [[ "$build_type" == "workflow" ]] || { echo "::error::Pages did not switch to GitHub Actions publishing."; exit 1; }
-          [[ -z "$custom_domain" ]] || { echo "::error::The legacy custom domain is still configured: $custom_domain"; exit 1; }
-          [[ "$https_enforced" == "true" ]] || { echo "::error::GitHub Pages HTTPS enforcement is not enabled."; exit 1; }
-          echo "GitHub Pages is configured for Actions publishing, the default github.io hostname and HTTPS."
-
-      - name: Confirm GitHub Pages workflow configuration
-        uses: actions/configure-pages@v5
-
-      - name: Upload the verified static site
-        uses: actions/upload-pages-artifact@v4
-        with:
-          path: site
-          include-hidden-files: true
-          retention-days: 7
-
-  deploy:
-    name: Deploy verified artifact to GitHub Pages
-    runs-on: ubuntu-latest
-    needs: build
-    permissions:
-      pages: write
-      id-token: write
-    environment:
-      name: github-pages
-      url: ${{ steps.deployment.outputs.page_url }}
-    steps:
-      - name: Deploy Pages artifact
-        id: deployment
-        uses: actions/deploy-pages@v4
-
-  verify:
-    name: Verify the exact live GitHub Pages release
-    runs-on: ubuntu-latest
-    needs: [build, deploy]
-    permissions:
-      contents: read
-    env:
-      EXPECTED_SOURCE: ${{ needs.build.outputs.source_sha }}
-    steps:
-      - name: Verify root, release marker and source commit
-        shell: bash
-        run: |
-          set -Eeuo pipefail
-          node --input-type=module <<'NODE'
-          const expected = process.env.EXPECTED_SOURCE;
-          const urls = [
-            'https://stelioswinters.github.io/',
-            'https://stelioswinters.github.io/curioid-release.json',
-            'https://stelioswinters.github.io/manifest.webmanifest',
-            'https://stelioswinters.github.io/apps/doors98/',
-            'https://stelioswinters.github.io/workbench/',
-            'https://stelioswinters.github.io/creator/',
-          ];
-          const failures = [];
-          for (const url of urls) {
-            const response = await fetch(url, {cache:'no-store', signal:AbortSignal.timeout(15000)});
-            if (!response.ok) failures.push(url + ' returned HTTP ' + response.status);
-            if (url.endsWith('curioid-release.json') && response.ok) {
-              const marker = await response.json();
-              if (marker.platform !== 'GitHub Pages' || marker.commit !== expected) failures.push('release marker source mismatch: ' + marker.commit);
-            }
-            if (url.endsWith('manifest.webmanifest') && response.ok) {
-              const manifest = await response.json();
-              if (manifest.scope !== '/' || manifest.start_url !== '/') failures.push('manifest does not use root scope');
-            }
-          }
-          if (failures.length) throw new Error('Live GitHub Pages verification failed: ' + failures.join('; '));
-          console.log('LIVE VERIFIED: GitHub Pages root, release marker, manifest, Doors98, Workbench and preserved Creator route all respond for source ' + expected + '.');
-          NODE
-\t' read -r build_type custom_domain https_enforced <<< "$page_config"
-          [[ "$build_type" == "workflow" ]] || { echo "::error::Pages did not switch to GitHub Actions publishing."; exit 1; }
-          [[ -z "$custom_domain" ]] || { echo "::error::The legacy custom domain is still configured: $custom_domain"; exit 1; }
-          [[ "$https_enforced" == "true" ]] || { echo "::error::GitHub Pages HTTPS enforcement is not enabled."; exit 1; }
-          echo "GitHub Pages is configured for Actions publishing, the default github.io hostname and HTTPS."
-
-      - name: Confirm GitHub Pages workflow configuration
-        uses: actions/configure-pages@v5
-
-      - name: Upload the verified static site
-        uses: actions/upload-pages-artifact@v4
-        with:
-          path: site
-          include-hidden-files: true
-          retention-days: 7
-
-  deploy:
-    name: Deploy verified artifact to GitHub Pages
-    runs-on: ubuntu-latest
-    needs: build
-    permissions:
-      pages: write
-      id-token: write
-    environment:
-      name: github-pages
-      url: ${{ steps.deployment.outputs.page_url }}
-    steps:
-      - name: Deploy Pages artifact
-        id: deployment
-        uses: actions/deploy-pages@v4
-
-  verify:
-    name: Verify the exact live GitHub Pages release
-    runs-on: ubuntu-latest
-    needs: [build, deploy]
-    permissions:
-      contents: read
-    env:
-      EXPECTED_SOURCE: ${{ needs.build.outputs.source_sha }}
-    steps:
-      - name: Verify root, release marker and source commit
-        shell: bash
-        run: |
-          set -Eeuo pipefail
-          node --input-type=module <<'NODE'
-          const expected = process.env.EXPECTED_SOURCE;
-          const urls = [
-            'https://stelioswinters.github.io/',
-            'https://stelioswinters.github.io/curioid-release.json',
-            'https://stelioswinters.github.io/manifest.webmanifest',
-            'https://stelioswinters.github.io/apps/doors98/',
-            'https://stelioswinters.github.io/workbench/',
-            'https://stelioswinters.github.io/creator/',
-          ];
-          const failures = [];
-          for (const url of urls) {
-            const response = await fetch(url, {cache:'no-store', signal:AbortSignal.timeout(15000)});
-            if (!response.ok) failures.push(url + ' returned HTTP ' + response.status);
-            if (url.endsWith('curioid-release.json') && response.ok) {
-              const marker = await response.json();
-              if (marker.platform !== 'GitHub Pages' || marker.commit !== expected) failures.push('release marker source mismatch: ' + marker.commit);
-            }
-            if (url.endsWith('manifest.webmanifest') && response.ok) {
-              const manifest = await response.json();
-              if (manifest.scope !== '/' || manifest.start_url !== '/') failures.push('manifest does not use root scope');
-            }
-          }
-          if (failures.length) throw new Error('Live GitHub Pages verification failed: ' + failures.join('; '));
-          console.log('LIVE VERIFIED: GitHub Pages root, release marker, manifest, Doors98, Workbench and preserved Creator route all respond for source ' + expected + '.');
+          const homepage=await (await get(root+'/')).text();
+          if (!homepage.includes('id="all-experiences"')) throw new Error('Live homepage does not show the ALL shortcut.');
+          if (homepage.includes('href="/curioid/')) throw new Error('Live homepage contains a stale nested project path.');
+          const creator=await (await get(root+'/creator/')).text();
+          if (!creator.includes('creator-curioid-return')) throw new Error('Live Creator page is missing its CURIOID return navigation.');
+          if (!creator.includes("script-src 'self'")||creator.includes("'unsafe-inline'")||creator.includes("'unsafe-eval'")) throw new Error('Live Creator CSP is missing strict script policy or includes unsafe sources.');
+          console.log('LIVE VERIFIED: GitHub Pages root, source-bound release markers, root PWA manifest, 59-app homepage, Doors98, Workbench, Creator, service worker, robots and sitemap all respond for source '+expected+'.');
           NODE

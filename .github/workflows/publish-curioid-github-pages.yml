@@ -1,4 +1,4 @@
-name: Publish CURIOID on GitHub Pages (creator path normalized)
+name: Publish CURIOID on GitHub Pages (service-worker guard fixed)
 
 on:
   push:

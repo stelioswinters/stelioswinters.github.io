@@ -129,9 +129,10 @@ jobs:
             "script-src 'self' " + scripts.join(' '),
             "style-src 'self' " + styles.join(' '),
             "style-src-attr 'none'",
-            "img-src 'self' data: https://ih1.redbubble.net https://img.youtube.com https://img.itch.zone",
+            "img-src 'self' data: https://ih0.redbubble.net https://ih1.redbubble.net https://img.youtube.com https://i.ytimg.com https://img.itch.zone https://m.media-amazon.com https://public-files.gumroad.com",
             "connect-src 'self' https://www.youtube.com",
-            "font-src 'self' data: https:",
+            "font-src 'self' data:",
+            "frame-src 'none'",
             "form-action 'self'",
             "upgrade-insecure-requests"
           ].join('; ');
@@ -164,6 +165,94 @@ jobs:
           test -s site/creator/index.html
           test -s site/curioid-release.json
           test ! -e site/CNAME
+
+      - name: Browser-test Creator route, CSP and return navigation
+        shell: bash
+        env:
+          PLAYWRIGHT_BROWSERS_PATH: ${{ github.workspace }}/source/.npm/ms-playwright
+        run: |
+          set -Eeuo pipefail
+          node --input-type=module <<'NODE'
+          import fs from 'node:fs';
+          import path from 'node:path';
+          import http from 'node:http';
+          import {createRequire} from 'node:module';
+          import {fileURLToPath} from 'node:url';
+          const root = path.resolve('site');
+          const require = createRequire(path.resolve('source/website/v2/package.json'));
+          const {chromium} = require('playwright');
+          const types = new Map([
+            ['.html','text/html; charset=utf-8'],['.js','text/javascript; charset=utf-8'],
+            ['.css','text/css; charset=utf-8'],['.json','application/json; charset=utf-8'],
+            ['.svg','image/svg+xml'],['.png','image/png'],['.jpg','image/jpeg'],
+            ['.jpeg','image/jpeg'],['.webp','image/webp'],['.gif','image/gif'],
+            ['.ico','image/x-icon'],['.woff2','font/woff2'],['.xml','application/xml; charset=utf-8'],
+          ]);
+          const server = http.createServer((request,response) => {
+            if (!['GET','HEAD'].includes(request.method || '')) { response.writeHead(405).end(); return; }
+            let url;
+            try { url = new URL(request.url || '/', 'http://127.0.0.1'); } catch { response.writeHead(400).end(); return; }
+            let relative = decodeURIComponent(url.pathname).replace(/^\/+/, '');
+            if (!relative || url.pathname.endsWith('/')) relative = path.join(relative,'index.html');
+            const file = path.resolve(root,relative);
+            const rel = path.relative(root,file);
+            if (rel.startsWith('..') || path.isAbsolute(rel)) { response.writeHead(403).end(); return; }
+            fs.stat(file,(error,stat) => {
+              if (error || !stat.isFile()) { response.writeHead(404).end('Not Found'); return; }
+              response.setHeader('Content-Type',types.get(path.extname(file).toLowerCase()) || 'application/octet-stream');
+              response.setHeader('X-Content-Type-Options','nosniff');
+              if (path.basename(file)==='service-worker-current.js') response.setHeader('Service-Worker-Allowed','/');
+              if (path.extname(file).toLowerCase()==='.html') {
+                let html = fs.readFileSync(file,'utf8');
+                html = html.replace(/;\\s*upgrade-insecure-requests/gi,'');
+                response.end(request.method==='HEAD'?'':html);
+              } else {
+                const stream=fs.createReadStream(file);
+                if (request.method==='HEAD') { response.end(); return; }
+                stream.on('error',()=>response.destroy());
+                stream.pipe(response);
+              }
+            });
+          });
+          await new Promise(resolve => server.listen(4173,'127.0.0.1',resolve));
+          const browser = await chromium.launch({headless:true});
+          const page = await browser.newPage({viewport:{width:1440,height:1000}});
+          const violations = [];
+          const errors = [];
+          page.on('securitypolicyviolation', event => violations.push({directive:event.violatedDirective,blocked:event.blockedURI}));
+          page.on('pageerror', error => errors.push(String(error)));
+          try {
+            const response = await page.goto('http://127.0.0.1:4173/creator/',{waitUntil:'domcontentloaded',timeout:30000});
+            if (!response || !response.ok()) throw new Error('Creator route returned HTTP '+(response?.status() ?? 'no response'));
+            await page.waitForTimeout(1800);
+            const state = await page.evaluate(() => {
+              const csp = document.querySelector('meta[http-equiv="Content-Security-Policy"]')?.content || '';
+              const canonical = document.querySelector('link[rel="canonical"]')?.href || '';
+              const back = document.querySelector('.creator-curioid-return');
+              const guard = document.querySelector('script[src="/github-pages-frame-guard.js"]');
+              return {
+                title:document.title,
+                textLength:(document.body?.innerText || '').trim().length,
+                canonical,
+                backHref:back?.href || '',
+                guard:Boolean(guard),
+                hasInlineScript:/script-src[^;]*'sha256-/.test(csp),
+                hasInlineStyle:/style-src[^;]*'sha256-/.test(csp),
+                weakPolicy:/'unsafe-inline'|'unsafe-eval'/.test(csp),
+              };
+            });
+            if (state.textLength<100) throw new Error('Creator route rendered an unexpectedly empty page: '+JSON.stringify(state));
+            if (state.canonical!=='https://stelioswinters.github.io/creator/') throw new Error('Creator canonical URL mismatch: '+state.canonical);
+            if (state.backHref!=='https://stelioswinters.github.io/') throw new Error('Creator return link does not target the CURIOID root: '+state.backHref);
+            if (!state.guard || !state.hasInlineScript || !state.hasInlineStyle || state.weakPolicy) throw new Error('Creator frame guard or strict CSP validation failed: '+JSON.stringify(state));
+            if (errors.length) throw new Error('Creator runtime errors: '+errors.join(' | '));
+            if (violations.length) throw new Error('Creator CSP violations: '+JSON.stringify(violations));
+            console.log('Creator browser smoke test passed: '+JSON.stringify(state));
+          } finally {
+            await browser.close();
+            await new Promise(resolve => server.close(resolve));
+          }
+          NODE
 
       - name: Validate the complete static publication
         shell: bash
@@ -204,6 +293,9 @@ jobs:
           [[ -z "$custom_domain" ]] || { echo "::error::Remove the previous custom domain in repository Settings > Pages: $custom_domain"; exit 1; }
           [[ "$https_enforced" == "true" ]] || { echo "::error::Enable Enforce HTTPS in repository Settings > Pages."; exit 1; }
           echo "GitHub Pages is already configured for Actions publishing, the default github.io hostname and HTTPS."
+
+      - name: Confirm GitHub Pages workflow configuration
+        uses: actions/configure-pages@v5
 
       - name: Upload the verified static site
         uses: actions/upload-pages-artifact@v4

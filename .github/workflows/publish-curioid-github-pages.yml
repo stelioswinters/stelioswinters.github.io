@@ -310,12 +310,12 @@ jobs:
           });
           const files=walk(root);
           const violations=[];
-          const htmlFiles=files.filter(file => /\\.html?$/i.test(file));
+          const htmlFiles=files.filter(file => /\.html?$/i.test(file));
           for (const file of files) {
-            if (!/\\.(?:html?|js|mjs|css|json|txt|xml|svg|webmanifest|md)$/i.test(file)) continue;
+            if (!/\.(?:html?|js|mjs|css|json|txt|xml|svg|webmanifest|md)$/i.test(file)) continue;
             const source=fs.readFileSync(file,'utf8');
             if (forbidden.test(source)) violations.push(path.relative(root,file));
-            if (/https?:\\/\\/(?:www\\.)?stelioswinters\\.com/i.test(source)) violations.push(path.relative(root,file)+' (retired creator origin)');
+            if (/https?:\/\/(?:www\.)?stelioswinters\.com/i.test(source)) violations.push(path.relative(root,file)+' (retired creator origin)');
           }
           if (violations.length) throw new Error('Legacy hosting references remain: '+violations.slice(0,40).join(', '));
           const marker=JSON.parse(fs.readFileSync(path.join(root,'curioid-release.json'),'utf8'));
@@ -341,8 +341,8 @@ jobs:
           }
           for (const file of htmlFiles) {
             const html=fs.readFileSync(file,'utf8');
-            const canonical=(html.match(/<link\\b[^>]*rel=["']canonical["'][^>]*>/i)||[])[0]||'';
-            const href=(canonical.match(/\\bhref=["']([^"']+)["']/i)||[])[1]||'';
+            const canonical=(html.match(/<link\b[^>]*rel=["']canonical["'][^>]*>/i)||[])[0]||'';
+            const href=(canonical.match(/\bhref=["']([^"']+)["']/i)||[])[1]||'';
             if (href!==origin+routeFor(file)) throw new Error('Incorrect canonical route in '+path.relative(root,file)+': '+href);
           }
           const homepage=fs.readFileSync(path.join(root,'index.html'),'utf8');

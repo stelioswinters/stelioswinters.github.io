@@ -204,7 +204,7 @@ jobs:
               if (path.basename(file)==='service-worker-current.js') response.setHeader('Service-Worker-Allowed','/');
               if (path.extname(file).toLowerCase()==='.html') {
                 let html = fs.readFileSync(file,'utf8');
-                html = html.replace(/;\\s*upgrade-insecure-requests/gi,'');
+                html = html.replace(/;\s*upgrade-insecure-requests/gi,'');
                 response.end(request.method==='HEAD'?'':html);
               } else {
                 const stream=fs.createReadStream(file);
@@ -281,18 +281,91 @@ jobs:
           console.log('Static GitHub Pages preflight passed. ' + walk(root).length + ' files; release ' + marker.version + '.');
           NODE
 
-      - name: Configure GitHub Pages for Actions-only publishing and clear the custom domain
+      - name: Switch GitHub Pages to Actions publishing and clear the custom domain
         env:
           GH_TOKEN: ${{ github.token }}
         shell: bash
         run: |
           set -Eeuo pipefail
+          if ! gh api --method PUT "repos/${GITHUB_REPOSITORY}/pages" --input - <<'JSON'
+          {"build_type":"workflow","cname":null,"https_enforced":true}
+          JSON
+          then
+            echo "::error::GitHub's GITHUB_TOKEN cannot change Pages administration settings on this repository. Open Settings > Pages, select GitHub Actions as the Build and deployment source, remove stelioswinters.com under Custom domain, and keep Enforce HTTPS enabled. Then rerun this workflow."
+            exit 1
+          fi
           page_config="$(gh api "repos/${GITHUB_REPOSITORY}/pages" --jq '[.build_type, (.cname // ""), (.https_enforced | tostring)] | @tsv')"
-          IFS=$'\t' read -r build_type custom_domain https_enforced <<< "$page_config"
-          [[ "$build_type" == "workflow" ]] || { echo "::error::GitHub Pages is not configured for Actions publishing."; exit 1; }
-          [[ -z "$custom_domain" ]] || { echo "::error::Remove the previous custom domain in repository Settings > Pages: $custom_domain"; exit 1; }
-          [[ "$https_enforced" == "true" ]] || { echo "::error::Enable Enforce HTTPS in repository Settings > Pages."; exit 1; }
-          echo "GitHub Pages is already configured for Actions publishing, the default github.io hostname and HTTPS."
+          IFS=
+
+      - name: Confirm GitHub Pages workflow configuration
+        uses: actions/configure-pages@v5
+
+      - name: Upload the verified static site
+        uses: actions/upload-pages-artifact@v4
+        with:
+          path: site
+          include-hidden-files: true
+          retention-days: 7
+
+  deploy:
+    name: Deploy verified artifact to GitHub Pages
+    runs-on: ubuntu-latest
+    needs: build
+    permissions:
+      pages: write
+      id-token: write
+    environment:
+      name: github-pages
+      url: ${{ steps.deployment.outputs.page_url }}
+    steps:
+      - name: Deploy Pages artifact
+        id: deployment
+        uses: actions/deploy-pages@v4
+
+  verify:
+    name: Verify the exact live GitHub Pages release
+    runs-on: ubuntu-latest
+    needs: [build, deploy]
+    permissions:
+      contents: read
+    env:
+      EXPECTED_SOURCE: ${{ needs.build.outputs.source_sha }}
+    steps:
+      - name: Verify root, release marker and source commit
+        shell: bash
+        run: |
+          set -Eeuo pipefail
+          node --input-type=module <<'NODE'
+          const expected = process.env.EXPECTED_SOURCE;
+          const urls = [
+            'https://stelioswinters.github.io/',
+            'https://stelioswinters.github.io/curioid-release.json',
+            'https://stelioswinters.github.io/manifest.webmanifest',
+            'https://stelioswinters.github.io/apps/doors98/',
+            'https://stelioswinters.github.io/workbench/',
+            'https://stelioswinters.github.io/creator/',
+          ];
+          const failures = [];
+          for (const url of urls) {
+            const response = await fetch(url, {cache:'no-store', signal:AbortSignal.timeout(15000)});
+            if (!response.ok) failures.push(url + ' returned HTTP ' + response.status);
+            if (url.endsWith('curioid-release.json') && response.ok) {
+              const marker = await response.json();
+              if (marker.platform !== 'GitHub Pages' || marker.commit !== expected) failures.push('release marker source mismatch: ' + marker.commit);
+            }
+            if (url.endsWith('manifest.webmanifest') && response.ok) {
+              const manifest = await response.json();
+              if (manifest.scope !== '/' || manifest.start_url !== '/') failures.push('manifest does not use root scope');
+            }
+          }
+          if (failures.length) throw new Error('Live GitHub Pages verification failed: ' + failures.join('; '));
+          console.log('LIVE VERIFIED: GitHub Pages root, release marker, manifest, Doors98, Workbench and preserved Creator route all respond for source ' + expected + '.');
+          NODE
+\t' read -r build_type custom_domain https_enforced <<< "$page_config"
+          [[ "$build_type" == "workflow" ]] || { echo "::error::Pages did not switch to GitHub Actions publishing."; exit 1; }
+          [[ -z "$custom_domain" ]] || { echo "::error::The legacy custom domain is still configured: $custom_domain"; exit 1; }
+          [[ "$https_enforced" == "true" ]] || { echo "::error::GitHub Pages HTTPS enforcement is not enabled."; exit 1; }
+          echo "GitHub Pages is configured for Actions publishing, the default github.io hostname and HTTPS."
 
       - name: Confirm GitHub Pages workflow configuration
         uses: actions/configure-pages@v5

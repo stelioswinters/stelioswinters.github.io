@@ -61,6 +61,9 @@ jobs:
         run: |
           set -Eeuo pipefail
           source_sha="$(git rev-parse HEAD)"
+          export CURIOID_SOURCE_SHA="$source_sha"
+          export CURIOID_SOURCE_BRANCH="main"
+          export CURIOID_DEPLOYMENT_URL="https://stelioswinters.github.io/"
           echo "CURIOID_SOURCE_SHA=$source_sha" >> "$GITHUB_ENV"
           echo "source_sha=$source_sha" >> "$GITHUB_OUTPUT"
           echo "CF_PAGES_COMMIT_SHA=$source_sha" >> "$GITHUB_ENV"

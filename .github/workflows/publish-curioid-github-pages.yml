@@ -34,7 +34,7 @@ jobs:
           git -C source remote add origin https://github.com/stelioswinters/curioid.git
           git -C source fetch --depth=1 origin +refs/heads/main:refs/remotes/origin/main
           source_sha="$(git -C source rev-parse refs/remotes/origin/main)"
-          marker="$(curl --silent --show-error --fail --max-time 12 https://stelioswinters.github.io/curioid-release.json 2>/dev/null || true)"
+          marker="$(curl --silent --show-error --fail --max-time 12 https://stelioswinters.com/curioid-release.json 2>/dev/null || true)"
           deployed_sha="$(printf '%s' "$marker" | jq -r '.commit // ""' 2>/dev/null || true)"
           deployed_platform="$(printf '%s' "$marker" | jq -r '.platform // ""' 2>/dev/null || true)"
           publish=false
@@ -100,13 +100,13 @@ jobs:
           CURIOID_GITHUB_FULL_QA: "1"
           CURIOID_GITHUB_PAGES: "1"
           CURIOID_SOURCE_BRANCH: main
-          CURIOID_DEPLOYMENT_URL: https://stelioswinters.github.io/
+          CURIOID_DEPLOYMENT_URL: https://stelioswinters.com/
         run: |
           set -Eeuo pipefail
           source_sha="$(git rev-parse HEAD)"
           export CURIOID_SOURCE_SHA="$source_sha"
           export CURIOID_SOURCE_BRANCH="main"
-          export CURIOID_DEPLOYMENT_URL="https://stelioswinters.github.io/"
+          export CURIOID_DEPLOYMENT_URL="https://stelioswinters.com/"
           echo "CURIOID_SOURCE_SHA=$source_sha" >> "$GITHUB_ENV"
           echo "source_sha=$source_sha" >> "$GITHUB_OUTPUT"
           node --check .github/scripts/prepare-github-pages.mjs
@@ -146,28 +146,36 @@ jobs:
             'https://www.stelioswinters.com/curioid/',
             'https://stelioswinters.com/curioid/',
             'http://www.stelioswinters.com/curioid/',
-            'http://stelioswinters.com/curioid/'
-          ]) html = html.replaceAll(oldOrigin, 'https://stelioswinters.github.io/');
+            'http://stelioswinters.com/curioid/',
+            'https://curioid.pages.dev/',
+            'http://curioid.pages.dev/',
+            'https://stelioswinters.github.io/curioid/',
+            'http://stelioswinters.github.io/curioid/'
+          ]) html = html.replaceAll(oldOrigin, 'https://stelioswinters.com/');
           for (const oldOrigin of [
             'https://www.stelioswinters.com/',
             'https://stelioswinters.com/',
             'http://www.stelioswinters.com/',
-            'http://stelioswinters.com/'
-          ]) html = html.replaceAll(oldOrigin, 'https://stelioswinters.github.io/creator/');
+            'http://stelioswinters.com/',
+            'https://swinters.pages.dev/',
+            'http://swinters.pages.dev/',
+            'https://stelioswinters.github.io/',
+            'http://stelioswinters.github.io/'
+          ]) html = html.replaceAll(oldOrigin, 'https://stelioswinters.com/creator/');
           let canonicalCount = 0;
           html = html.replace(/<link\b[^>]*>/gi, tag => {
             if (!/\brel\s*=\s*(["'])canonical\1/i.test(tag)) return tag;
             canonicalCount += 1;
-            return canonicalCount === 1 ? '<link rel="canonical" href="https://stelioswinters.github.io/creator/">' : '';
+            return canonicalCount === 1 ? '<link rel="canonical" href="https://stelioswinters.com/creator/">' : '';
           });
-          if (!canonicalCount) html = html.replace(/<head\b[^>]*>/i, tag => tag + '<link rel="canonical" href="https://stelioswinters.github.io/creator/">');
+          if (!canonicalCount) html = html.replace(/<head\b[^>]*>/i, tag => tag + '<link rel="canonical" href="https://stelioswinters.com/creator/">');
           let ogCount = 0;
           html = html.replace(/<meta\b[^>]*>/gi, tag => {
             if (!/\bproperty\s*=\s*(["'])og:url\1/i.test(tag)) return tag;
             ogCount += 1;
-            return ogCount === 1 ? '<meta property="og:url" content="https://stelioswinters.github.io/creator/">' : '';
+            return ogCount === 1 ? '<meta property="og:url" content="https://stelioswinters.com/creator/">' : '';
           });
-          if (!ogCount) html = html.replace(/<head\b[^>]*>/i, tag => tag + '<meta property="og:url" content="https://stelioswinters.github.io/creator/">');
+          if (!ogCount) html = html.replace(/<head\b[^>]*>/i, tag => tag + '<meta property="og:url" content="https://stelioswinters.com/creator/">');
           if (!html.includes('creator-curioid-return')) {
             const nav = '<a class="creator-curioid-return" href="/" aria-label="Return to CURIOID">← CURIOID</a><style>.creator-curioid-return{position:fixed;right:16px;top:14px;z-index:9999;padding:9px 13px;border:1px solid rgba(53,217,182,.45);border-radius:8px;background:#101816;color:#8cebd6;font:600 12px Arial,sans-serif;letter-spacing:.08em;text-decoration:none}.creator-curioid-return:hover{background:#17312d}</style>';
             html = html.replace(/<body\b[^>]*>/i, match => match + nav);
@@ -212,22 +220,26 @@ jobs:
           if (!/name=["']referrer["']/i.test(html)) {
             html = html.replace(/<head\b[^>]*>/i, match => match + '<meta name="referrer" content="strict-origin-when-cross-origin">');
           }
-          if (html.includes('https://stelioswinters.com/') || html.includes('https://www.stelioswinters.com/')) {
-            throw new Error('Creator page still contains a retired absolute creator URL.');
+          if (html.includes('http://stelioswinters.com/') || html.includes('https://www.stelioswinters.com/') ||
+              html.includes('https://stelioswinters.github.io/')) {
+            throw new Error('Creator page still contains a non-canonical absolute website URL.');
           }
           if (html.includes('https://stelioswinters.com/curioid/')) {
-            throw new Error('Creator page still points to the retired CURIOID route.');
+            throw new Error('Creator page still points to the retired nested CURIOID route.');
           }
-          if (!html.includes('href="https://stelioswinters.github.io/creator/"')) {
+          if (!html.includes('href="https://stelioswinters.com/creator/"')) {
             throw new Error('Creator canonical URL was not installed.');
           }
           fs.writeFileSync(file, html);
           const legalFile = process.env.RUNNER_TEMP + '/creator/LEGAL.md';
           if (fs.existsSync(legalFile)) {
             let legal = fs.readFileSync(legalFile, 'utf8');
-            legal = legal.replaceAll('https://www.stelioswinters.com', 'https://stelioswinters.github.io/creator/');
-            legal = legal.replaceAll('https://stelioswinters.com', 'https://stelioswinters.github.io/creator/');
-            if (/https?:\/\/(?:www\.)?stelioswinters\.com/i.test(legal)) throw new Error('Creator legal notice still contains a retired website URL.');
+            legal = legal.replaceAll('https://www.stelioswinters.com/curioid/', 'https://stelioswinters.com/');
+            legal = legal.replaceAll('https://stelioswinters.com/curioid/', 'https://stelioswinters.com/');
+            legal = legal.replaceAll('https://www.stelioswinters.com/', 'https://stelioswinters.com/creator/');
+            legal = legal.replaceAll('https://stelioswinters.com/', 'https://stelioswinters.com/creator/');
+            legal = legal.replaceAll('https://stelioswinters.github.io/', 'https://stelioswinters.com/creator/');
+            if (/http:\/\/stelioswinters\.com|https?:\/\/www\.stelioswinters\.com|https?:\/\/stelioswinters\.github\.io/i.test(legal)) throw new Error('Creator legal notice still contains a non-canonical origin.');
             fs.writeFileSync(legalFile, legal);
           }
           NODE
@@ -239,11 +251,11 @@ jobs:
           mkdir -p site/creator
           rsync -a source/website/v2/dist/ site/
           cp -a "$RUNNER_TEMP/creator/." site/creator/
-          rm -f site/CNAME
+          printf '%s\n' 'stelioswinters.com' > site/CNAME
           test -s site/index.html
           test -s site/creator/index.html
           test -s site/curioid-release.json
-          test ! -e site/CNAME
+          test "$(tr -d '\r\n' < site/CNAME)" = "stelioswinters.com"
 
       - name: Browser-test Creator route, CSP and return navigation
         shell: bash
@@ -324,8 +336,8 @@ jobs:
               };
             });
             if (state.textLength<100) throw new Error('Creator route rendered an unexpectedly empty page: '+JSON.stringify(state));
-            if (state.canonical!=='https://stelioswinters.github.io/creator/') throw new Error('Creator canonical URL mismatch: '+state.canonical);
-            if (state.backHref!=='https://stelioswinters.github.io/') throw new Error('Creator return link does not target the CURIOID root: '+state.backHref);
+            if (state.canonical!=='https://stelioswinters.com/creator/') throw new Error('Creator canonical URL mismatch: '+state.canonical);
+            if (state.backHref!=='https://stelioswinters.com/') throw new Error('Creator return link does not target the CURIOID root: '+state.backHref);
             if (!state.guard || !state.hasInlineScript || !state.hasInlineStyle || state.weakPolicy) throw new Error('Creator frame guard or strict CSP validation failed: '+JSON.stringify(state));
             if (errors.length) throw new Error('Creator runtime errors: '+errors.join(' | '));
             if (state.cspViolations.length) throw new Error('Creator CSP violations: '+JSON.stringify(state.cspViolations));
@@ -344,7 +356,7 @@ jobs:
           import fs from 'node:fs';
           import path from 'node:path';
           const root = path.resolve('site');
-          const origin = 'https://stelioswinters.github.io';
+          const origin = 'https://stelioswinters.com';
           const forbidden = new RegExp([
             ['cloud','flare'].join(''),
             'pages\\.dev',
@@ -352,6 +364,7 @@ jobs:
             'static-security-policy',
             'edge-security-policy',
             'x-curioid-edge',
+            'stelioswinters\\.github\\.io',
             ['_','worker.js'].join('')
           ].join('|'),'i');
           const walk = (dir) => fs.readdirSync(dir,{withFileTypes:true}).flatMap(entry => {
@@ -365,7 +378,7 @@ jobs:
             if (!/\.(?:html?|js|mjs|css|json|txt|xml|svg|webmanifest|md)$/i.test(file)) continue;
             const source=fs.readFileSync(file,'utf8');
             if (forbidden.test(source)) violations.push(path.relative(root,file));
-            if (/https?:\/\/(?:www\.)?stelioswinters\.com/i.test(source)) violations.push(path.relative(root,file)+' (retired creator origin)');
+            if (/http:\/\/stelioswinters\.com|https?:\/\/www\.stelioswinters\.com|https?:\/\/stelioswinters\.github\.io/i.test(source)) violations.push(path.relative(root,file)+' (non-canonical custom-domain origin)');
           }
           if (violations.length) throw new Error('Legacy hosting references remain: '+violations.slice(0,40).join(', '));
           const marker=JSON.parse(fs.readFileSync(path.join(root,'curioid-release.json'),'utf8'));
@@ -379,9 +392,10 @@ jobs:
           if (!Array.isArray(thumbnailManifest)||thumbnailManifest.length!==59) throw new Error('Expected all 59 experience thumbnails; found '+(thumbnailManifest?.length ?? 'invalid manifest')+'.');
           const appShells=htmlFiles.filter(file => path.relative(root,file).split(path.sep).join('/').startsWith('apps/') && file.endsWith('/index.html'));
           if (appShells.length<58||appShells.length>59) throw new Error('Expected 58 or 59 compiled app HTML shells for the 59-experience catalogue; found '+appShells.length+'.');
-          for (const file of ['_worker.js','_headers','_redirects','CNAME','static-security-policy.json','edge-security-policy.json']) {
+          for (const file of ['_worker.js','_headers','_redirects','static-security-policy.json','edge-security-policy.json']) {
             if (fs.existsSync(path.join(root,file))) throw new Error('Host-specific file remains in the publishing root: '+file);
           }
+          if (fs.readFileSync(path.join(root,'CNAME'),'utf8').trim()!=='stelioswinters.com') throw new Error('GitHub Pages custom-domain CNAME file is missing or incorrect.');
           function routeFor(file) {
             const rel=path.relative(root,file).split(path.sep).join('/');
             if (rel==='index.html') return '/';
@@ -399,7 +413,7 @@ jobs:
           if (!homepage.includes('id="all-experiences"')) throw new Error('The separate ALL shortcut is missing.');
           if (homepage.includes('href="/curioid/')) throw new Error('A stale nested CURIOID path remains in the homepage.');
           const creator=fs.readFileSync(path.join(root,'creator/index.html'),'utf8');
-          if (!creator.includes('creator-curioid-return')||!creator.includes('href="https://stelioswinters.github.io/creator/"')) throw new Error('The preserved Creator page or return navigation is missing.');
+          if (!creator.includes('creator-curioid-return')||!creator.includes('href="https://stelioswinters.com/creator/"')) throw new Error('The preserved Creator page or return navigation is missing.');
           console.log('Static GitHub Pages preflight passed: '+files.length+' files, '+htmlFiles.length+' HTML pages, '+appShells.length+' app routes, '+thumbnailManifest.length+' thumbnails; release '+marker.version+'.');
           NODE
 
@@ -411,12 +425,12 @@ jobs:
           set -Eeuo pipefail
           current="$(gh api "repos/${GITHUB_REPOSITORY}/pages" --jq '[.build_type, (.cname // ""), (.https_enforced | tostring)] | join("|")')"
           IFS='|' read -r build_type custom_domain https_enforced <<< "$current"
-          if [[ "$build_type" != "workflow" || -n "$custom_domain" || "$https_enforced" != "true" ]]; then
-            echo "::error::GitHub Pages is not ready for deployment."
-            echo "::error::Open repository Settings > Pages, select GitHub Actions under Build and deployment, remove the custom domain, and keep Enforce HTTPS enabled. Current values: build_type=$build_type, cname=$custom_domain, https_enforced=$https_enforced."
+          if [[ "$build_type" != "workflow" || "$custom_domain" != "stelioswinters.com" || "$https_enforced" != "true" ]]; then
+            echo "::error::GitHub Pages is not configured for the canonical custom-domain release."
+            echo "::error::Open repository Settings > Pages, select GitHub Actions under Build and deployment, set Custom domain to stelioswinters.com, and keep Enforce HTTPS enabled. Current values: build_type=$build_type, cname=$custom_domain, https_enforced=$https_enforced."
             exit 1
           fi
-          echo "GitHub Pages Actions publishing, default hostname and HTTPS are verified."
+          echo "GitHub Pages Actions publishing, stelioswinters.com custom domain and HTTPS are verified."
 
       - name: Confirm GitHub Pages workflow configuration
         uses: actions/configure-pages@v5
@@ -463,8 +477,8 @@ jobs:
           node --input-type=module <<'NODE'
           const expected = process.env.EXPECTED_SOURCE;
           const deployed = (process.env.DEPLOYED_PAGE_URL || '').replace(/\/?$/, '/');
-          if (deployed !== 'https://stelioswinters.github.io/') throw new Error('GitHub Pages is still configured for a custom hostname: ' + deployed + '. Remove the custom domain in Settings > Pages and keep Enforce HTTPS enabled.');
-          const root = 'https://stelioswinters.github.io';
+          if (deployed !== 'https://stelioswinters.com/') throw new Error('GitHub Pages is still configured for a custom hostname: ' + deployed + '. Remove the custom domain in Settings > Pages and keep Enforce HTTPS enabled.');
+          const root = 'https://stelioswinters.com';
           async function get(url, attempts = 36) {
             let last = 'not checked';
             for (let attempt=0; attempt<attempts; attempt++) {

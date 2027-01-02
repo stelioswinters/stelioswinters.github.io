@@ -96,16 +96,59 @@ jobs:
           fi
           node --input-type=module <<'NODE'
           import fs from 'node:fs';
+          import { createHash } from 'node:crypto';
           const file = process.env.RUNNER_TEMP + '/creator/index.html';
           let html = fs.readFileSync(file, 'utf8');
-          html = html.replaceAll('https://stelioswinters.com/', 'https://stelioswinters.github.io/creator/');
-          html = html.replaceAll('https://www.stelioswinters.com/', 'https://stelioswinters.github.io/creator/');
+          for (const oldOrigin of ['https://www.stelioswinters.com/curioid/','https://stelioswinters.com/curioid/','http://www.stelioswinters.com/curioid/','http://stelioswinters.com/curioid/']) {
+            html = html.replaceAll(oldOrigin, 'https://stelioswinters.github.io/');
+          }
+          for (const oldOrigin of ['https://www.stelioswinters.com/','https://stelioswinters.com/','http://www.stelioswinters.com/','http://stelioswinters.com/']) {
+            html = html.replaceAll(oldOrigin, 'https://stelioswinters.github.io/creator/');
+          }
           html = html.replace(/<link([^>]*rel=["']canonical["'][^>]*)>/i, '<link rel="canonical" href="https://stelioswinters.github.io/creator/">');
           html = html.replace(/<meta([^>]*property=["']og:url["'][^>]*)>/i, '<meta property="og:url" content="https://stelioswinters.github.io/creator/">');
           if (!html.includes('creator-curioid-return')) {
             const nav = '<a class="creator-curioid-return" href="/" aria-label="Return to CURIOID">← CURIOID</a><style>.creator-curioid-return{position:fixed;right:16px;top:14px;z-index:9999;padding:9px 13px;border:1px solid rgba(53,217,182,.45);border-radius:8px;background:#101816;color:#8cebd6;font:600 12px Arial,sans-serif;letter-spacing:.08em;text-decoration:none}.creator-curioid-return:hover{background:#17312d}</style>';
             html = html.replace(/<body\b[^>]*>/i, match => match + nav);
           }
+          const sha256 = value => 'sha256-' + createHash('sha256').update(value, 'utf8').digest('base64');
+          const scripts = [...html.matchAll(/<script\b([^>]*)>([\s\S]*?)<\/script\s*>/gi)]
+            .filter(match => !/\bsrc\s*=/i.test(match[1]))
+            .filter(match => {
+              const type = (match[1].match(/\btype=["']([^"']+)["']/i) || [])[1] || '';
+              return !type || ['text/javascript','application/javascript','module'].includes(type.toLowerCase());
+            })
+            .map(match => "'" + sha256(match[2]) + "'");
+          const styles = [...html.matchAll(/<style\b[^>]*>([\s\S]*?)<\/style\s*>/gi)]
+            .map(match => "'" + sha256(match[1]) + "'");
+          if (!scripts.length || !styles.length) throw new Error('Creator page must retain its reviewed inline script and style blocks.');
+          const csp = [
+            "default-src 'self'",
+            "base-uri 'self'",
+            "object-src 'none'",
+            "script-src 'self' " + scripts.join(' '),
+            "style-src 'self' " + styles.join(' '),
+            "style-src-attr 'none'",
+            "img-src 'self' data: https://ih1.redbubble.net https://img.youtube.com https://img.itch.zone",
+            "connect-src 'self' https://www.youtube.com",
+            "font-src 'self' data: https:",
+            "form-action 'self'",
+            "upgrade-insecure-requests"
+          ].join('; ');
+          const cspTag = '<meta http-equiv="Content-Security-Policy" content="' + csp + '">';
+          if (/<meta\b[^>]*http-equiv=["']Content-Security-Policy["']/i.test(html)) {
+            html = html.replace(/<meta\b[^>]*http-equiv=["']Content-Security-Policy["'][^>]*>/i, cspTag);
+          } else {
+            html = html.replace(/<head\b[^>]*>/i, match => match + cspTag);
+          }
+          if (!/name=["']referrer["']/i.test(html)) {
+            html = html.replace(/<head\b[^>]*>/i, match => match + '<meta name="referrer" content="strict-origin-when-cross-origin">');
+          }
+          if (!html.includes('github-pages-frame-guard.js')) {
+            html = html.replace(/<\/head>/i, '<script src="/github-pages-frame-guard.js" defer></script></head>');
+          }
+          if (html.includes('https://stelioswinters.com/')) throw new Error('Creator page still contains a retired absolute creator URL.');
+          if (html.includes('https://stelioswinters.com/curioid/')) throw new Error('Creator page still points to the retired CURIOID route.');
           fs.writeFileSync(file, html);
           NODE
 

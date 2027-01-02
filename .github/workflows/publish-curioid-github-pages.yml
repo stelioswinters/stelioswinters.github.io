@@ -1,4 +1,4 @@
-name: Publish CURIOID on GitHub Pages (service-worker guard fixed)
+name: Publish CURIOID on GitHub Pages (root canonical assertion fixed)
 
 on:
   push:

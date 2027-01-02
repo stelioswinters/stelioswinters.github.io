@@ -1,4 +1,4 @@
-name: Publish CURIOID on GitHub Pages (latest-source build)
+name: Publish CURIOID on GitHub Pages (latest canonical CSP)
 
 on:
   push:

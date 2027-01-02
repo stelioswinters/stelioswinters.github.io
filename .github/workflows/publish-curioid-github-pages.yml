@@ -1,4 +1,4 @@
-name: Publish CURIOID on GitHub Pages
+name: Publish CURIOID (GitHub Pages only)
 
 on:
   push:

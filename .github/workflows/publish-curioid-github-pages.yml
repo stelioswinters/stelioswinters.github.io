@@ -152,14 +152,13 @@ jobs:
         shell: bash
         run: |
           set -Eeuo pipefail
-          gh api --method PUT "repos/${GITHUB_REPOSITORY}/pages" --input - <<'JSON'
-          {"build_type":"workflow","cname":null,"https_enforced":true}
-          JSON
+          page_config="$(gh api "repos/${GITHUB_REPOSITORY}/pages" --jq '[.build_type, (.cname // ""), (.https_enforced | tostring)] | @tsv')"
           page_config="$(gh api "repos/${GITHUB_REPOSITORY}/pages" --jq '[.build_type, (.cname // "")] | @tsv')"
-          IFS=$'\t' read -r build_type custom_domain <<< "$page_config"
+          IFS=$'\t' read -r build_type custom_domain https_enforced <<< "$page_config"
           [[ "$build_type" == "workflow" ]] || { echo "::error::GitHub Pages is not configured for Actions publishing."; exit 1; }
-          [[ -z "$custom_domain" ]] || { echo "::error::The previous custom domain remains configured: $custom_domain"; exit 1; }
-          echo "GitHub Pages now uses the Actions publisher and the default github.io hostname."
+          [[ -z "$custom_domain" ]] || { echo "::error::Remove the previous custom domain in repository Settings > Pages: $custom_domain"; exit 1; }
+          [[ "$https_enforced" == "true" ]] || { echo "::error::Enable Enforce HTTPS in repository Settings > Pages."; exit 1; }
+          echo "GitHub Pages is already configured for Actions publishing, the default github.io hostname and HTTPS."
 
       - name: Upload the verified static site
         uses: actions/upload-pages-artifact@v4

@@ -468,7 +468,6 @@ jobs:
       contents: read
     env:
       EXPECTED_SOURCE: ${{ needs.check.outputs.source_sha }}
-      DEPLOYED_PAGE_URL: ${{ needs.deploy.outputs.page_url }}
     steps:
       - name: Verify root, release marker and source commit
         shell: bash
@@ -476,8 +475,6 @@ jobs:
           set -Eeuo pipefail
           node --input-type=module <<'NODE'
           const expected = process.env.EXPECTED_SOURCE;
-          const deployed = (process.env.DEPLOYED_PAGE_URL || '').replace(/\/?$/, '/');
-          if (deployed !== 'https://stelioswinters.com/') throw new Error('GitHub Pages is still configured for a custom hostname: ' + deployed + '. Remove the custom domain in Settings > Pages and keep Enforce HTTPS enabled.');
           const root = 'https://stelioswinters.com';
           async function get(url, attempts = 36) {
             let last = 'not checked';

@@ -403,12 +403,109 @@ jobs:
           console.log('Static GitHub Pages preflight passed: '+files.length+' files, '+htmlFiles.length+' HTML pages, '+appShells.length+' app routes, '+thumbnailManifest.length+' thumbnails; release '+marker.version+'.');
           NODE
 
-      - name: Confirm one-time GitHub Pages settings
+      - name: Verify the one-time GitHub Pages settings
+        env:
+          GH_TOKEN: ${{ github.token }}
         shell: bash
         run: |
           set -Eeuo pipefail
-          echo "Before publishing, Settings > Pages must use GitHub Actions as the source, have no custom domain, and have Enforce HTTPS enabled."
-          echo "The deployment URL is checked after the GitHub Pages deployment action."
+          current="$(gh api "repos/${GITHUB_REPOSITORY}/pages" --jq '[.build_type, (.cname // ""), (.https_enforced | tostring)] | @tsv')"
+          IFS=      - name: Confirm GitHub Pages workflow configuration
+        uses: actions/configure-pages@v5
+
+      - name: Upload the verified static site
+        uses: actions/upload-pages-artifact@v4
+        with:
+          path: site
+          include-hidden-files: true
+          retention-days: 7
+
+  deploy:
+    name: Deploy verified artifact to GitHub Pages
+    runs-on: ubuntu-latest
+    needs: [check, build]
+    if: needs.build.result == 'success'
+    permissions:
+      pages: write
+      id-token: write
+    outputs:
+      page_url: ${{ steps.deployment.outputs.page_url }}
+    environment:
+      name: github-pages
+      url: ${{ steps.deployment.outputs.page_url }}
+    steps:
+      - name: Deploy Pages artifact
+        id: deployment
+        uses: actions/deploy-pages@v4
+  verify:
+    name: Verify the exact live GitHub Pages release
+    runs-on: ubuntu-latest
+    needs: [check, build, deploy]
+    if: needs.build.result == 'success' && needs.deploy.result == 'success'
+    permissions:
+      contents: read
+    env:
+      EXPECTED_SOURCE: ${{ needs.check.outputs.source_sha }}
+      DEPLOYED_PAGE_URL: ${{ needs.deploy.outputs.page_url }}
+    steps:
+      - name: Verify root, release marker and source commit
+        shell: bash
+        run: |
+          set -Eeuo pipefail
+          node --input-type=module <<'NODE'
+          const expected = process.env.EXPECTED_SOURCE;
+          const deployed = (process.env.DEPLOYED_PAGE_URL || '').replace(/\/?$/, '/');
+          if (deployed !== 'https://stelioswinters.github.io/') throw new Error('GitHub Pages is still configured for a custom hostname: ' + deployed + '. Remove the custom domain in Settings > Pages and keep Enforce HTTPS enabled.');
+          const root = 'https://stelioswinters.github.io';
+          async function get(url, attempts = 36) {
+            let last = 'not checked';
+            for (let attempt=0; attempt<attempts; attempt++) {
+              try {
+                const response = await fetch(url,{cache:'no-store',signal:AbortSignal.timeout(15000)});
+                if (response.ok) return response;
+                last = 'HTTP '+response.status;
+              } catch (error) { last=String(error); }
+              await new Promise(resolve => setTimeout(resolve,10000));
+            }
+            throw new Error(url+' was not ready: '+last);
+          }
+          const markerResponse = await get(root+'/curioid-release.json');
+          const marker = await markerResponse.json();
+          if (marker.platform!=='GitHub Pages'||marker.commit!==expected) throw new Error('Live release marker source mismatch: expected '+expected+', received '+marker.commit);
+          const wellKnownResponse = await get(root+'/.well-known/curioid-release.json');
+          const wellKnown = await wellKnownResponse.json();
+          if (wellKnown.commit!==expected||wellKnown.platform!=='GitHub Pages') throw new Error('Well-known release marker does not match the deployed source commit.');
+          const manifestResponse = await get(root+'/manifest.webmanifest');
+          const manifest = await manifestResponse.json();
+          if (manifest.start_url!=='/'||manifest.scope!=='/'||manifest.id!=='/') throw new Error('Live PWA manifest does not use the root scope.');
+          const urls = [
+            root+'/',
+            root+'/apps/doors98/',
+            root+'/workbench/',
+            root+'/creator/',
+            root+'/service-worker-current.js',
+            root+'/robots.txt',
+            root+'/sitemap.xml',
+          ];
+          for (const url of urls) {
+            const response=await get(url,12);
+            if (!response.ok) throw new Error(url+' returned HTTP '+response.status);
+          }
+          const homepage=await (await get(root+'/')).text();
+          if (!homepage.includes('id="all-experiences"')) throw new Error('Live homepage does not show the ALL shortcut.');
+          if (homepage.includes('href="/curioid/')) throw new Error('Live homepage contains a stale nested project path.');
+          const creator=await (await get(root+'/creator/')).text();
+          if (!creator.includes('creator-curioid-return')) throw new Error('Live Creator page is missing its CURIOID return navigation.');
+          if (!creator.includes("script-src 'self'")||creator.includes("'unsafe-inline'")||creator.includes("'unsafe-eval'")) throw new Error('Live Creator CSP is missing strict script policy or includes unsafe sources.');
+          console.log('LIVE VERIFIED: GitHub Pages root, source-bound release markers, root PWA manifest, 59-app homepage, Doors98, Workbench, Creator, service worker, robots and sitemap all respond for source '+expected+'.');
+          NODE
+\t' read -r build_type custom_domain https_enforced <<< "$current"
+          if [[ "$build_type" != "workflow" || -n "$custom_domain" || "$https_enforced" != "true" ]]; then
+            echo "::error::GitHub Pages is not yet configured for this migration."
+            echo "::error::Open repository Settings > Pages and set Build and deployment Source to GitHub Actions, remove the custom domain, and keep Enforce HTTPS enabled. The current configuration is build_type=$build_type, cname=$custom_domain, https_enforced=$https_enforced."
+            exit 1
+          fi
+          echo "GitHub Pages is configured for Actions publishing, the default github.io hostname, and HTTPS."
       - name: Confirm GitHub Pages workflow configuration
         uses: actions/configure-pages@v5
 

@@ -1,4 +1,4 @@
-name: Publish CURIOID on GitHub Pages (sandbox origin normalized)
+name: Publish CURIOID on GitHub Pages (final GitHub-only source)
 
 on:
   push:

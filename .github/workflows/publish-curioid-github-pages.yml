@@ -153,7 +153,6 @@ jobs:
         run: |
           set -Eeuo pipefail
           page_config="$(gh api "repos/${GITHUB_REPOSITORY}/pages" --jq '[.build_type, (.cname // ""), (.https_enforced | tostring)] | @tsv')"
-          page_config="$(gh api "repos/${GITHUB_REPOSITORY}/pages" --jq '[.build_type, (.cname // "")] | @tsv')"
           IFS=$'\t' read -r build_type custom_domain https_enforced <<< "$page_config"
           [[ "$build_type" == "workflow" ]] || { echo "::error::GitHub Pages is not configured for Actions publishing."; exit 1; }
           [[ -z "$custom_domain" ]] || { echo "::error::Remove the previous custom domain in repository Settings > Pages: $custom_domain"; exit 1; }

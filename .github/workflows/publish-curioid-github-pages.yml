@@ -35,7 +35,10 @@ jobs:
         shell: bash
         run: |
           set -Eeuo pipefail
-          git clone --object-format=sha256 --depth=1 https://github.com/stelioswinters/curioid.git source
+          git init --object-format=sha256 source
+          git -C source remote add origin https://github.com/stelioswinters/curioid.git
+          git -C source fetch --depth=1 origin +refs/heads/main:refs/remotes/origin/main
+          git -C source checkout --detach refs/remotes/origin/main
           test -s source/CURIOID.zip
 
       - name: Set up Node.js
@@ -44,6 +47,7 @@ jobs:
           node-version: 26.13.0
 
       - name: Build and fully test CURIOID
+        id: build
         working-directory: source
         shell: bash
         env:
@@ -54,6 +58,7 @@ jobs:
           set -Eeuo pipefail
           source_sha="$(git rev-parse HEAD)"
           echo "CURIOID_SOURCE_SHA=$source_sha" >> "$GITHUB_ENV"
+          echo "source_sha=$source_sha" >> "$GITHUB_OUTPUT"
           echo "CF_PAGES_COMMIT_SHA=$source_sha" >> "$GITHUB_ENV"
           bash .github/scripts/build-curioid-pages.sh
           node --check .github/scripts/prepare-github-pages.mjs
@@ -173,7 +178,7 @@ jobs:
 
       - name: Verify the deployed GitHub Pages release
         env:
-          EXPECTED_SOURCE: ${{ env.CURIOID_SOURCE_SHA }}
+          EXPECTED_SOURCE: ${{ steps.build.outputs.source_sha }}
         shell: bash
         run: |
           set -Eeuo pipefail

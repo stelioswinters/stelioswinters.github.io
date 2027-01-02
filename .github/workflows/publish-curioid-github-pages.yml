@@ -410,7 +410,15 @@ jobs:
         run: |
           set -Eeuo pipefail
           current="$(gh api "repos/${GITHUB_REPOSITORY}/pages" --jq '[.build_type, (.cname // ""), (.https_enforced | tostring)] | @tsv')"
-          IFS=
+          IFS='|' read -r build_type custom_domain https_enforced <<< "$current"
+          if [[ "$build_type" != "workflow" || -n "$custom_domain" || "$https_enforced" != "true" ]]; then
+            echo "::error::GitHub Pages is not ready for deployment."
+            echo "::error::Open repository Settings > Pages, select GitHub Actions under Build and deployment, remove the custom domain, and keep Enforce HTTPS enabled. Current values: build_type=$build_type, cname=$custom_domain, https_enforced=$https_enforced."
+            exit 1
+          fi
+          echo "GitHub Pages Actions publishing, default hostname and HTTPS are verified."
+
+      - name: Confirm GitHub Pages workflow configuration
         uses: actions/configure-pages@v5
 
       - name: Upload the verified static site

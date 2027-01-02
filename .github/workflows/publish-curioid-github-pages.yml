@@ -222,6 +222,14 @@ jobs:
             throw new Error('Creator canonical URL was not installed.');
           }
           fs.writeFileSync(file, html);
+          const legalFile = process.env.RUNNER_TEMP + '/creator/LEGAL.md';
+          if (fs.existsSync(legalFile)) {
+            let legal = fs.readFileSync(legalFile, 'utf8');
+            legal = legal.replaceAll('https://www.stelioswinters.com', 'https://stelioswinters.github.io/creator/');
+            legal = legal.replaceAll('https://stelioswinters.com', 'https://stelioswinters.github.io/creator/');
+            if (/https?:\/\/(?:www\.)?stelioswinters\.com/i.test(legal)) throw new Error('Creator legal notice still contains a retired website URL.');
+            fs.writeFileSync(legalFile, legal);
+          }
           NODE
 
       - name: Assemble complete GitHub Pages publication

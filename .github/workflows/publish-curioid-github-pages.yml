@@ -1,4 +1,4 @@
-name: Publish CURIOID on GitHub Pages (canonical custom domain)
+name: Publish CURIOID on GitHub Pages (creator path normalized)
 
 on:
   push:

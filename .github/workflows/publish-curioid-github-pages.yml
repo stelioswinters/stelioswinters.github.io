@@ -46,6 +46,12 @@ jobs:
           echo "Source revision: $source_sha"
           echo "Last published revision: ${deployed_sha:-none}"
           echo "Build required: $publish"
+          {
+            echo "## CURIOID source revision check"
+            echo "- Source commit: $source_sha"
+            echo "- Published commit: ${deployed_sha:-none}"
+            echo "- New build required: $publish"
+          } >> "$GITHUB_STEP_SUMMARY"
 
   build:
     name: Build, test and package the static CURIOID site

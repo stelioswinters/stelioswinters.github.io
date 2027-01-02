@@ -376,16 +376,15 @@ jobs:
     permissions:
       pages: write
       id-token: write
-    environment:
     outputs:
       page_url: ${{ steps.deployment.outputs.page_url }}
+    environment:
       name: github-pages
       url: ${{ steps.deployment.outputs.page_url }}
     steps:
       - name: Deploy Pages artifact
         id: deployment
         uses: actions/deploy-pages@v4
-
   verify:
     name: Verify the exact live GitHub Pages release
     runs-on: ubuntu-latest

@@ -70,6 +70,8 @@ jobs:
           node --check .github/scripts/prepare-github-pages.mjs
           bash .github/scripts/build-curioid-pages.sh
           node .github/scripts/prepare-github-pages.mjs website/v2/dist "$GITHUB_WORKSPACE/source"
+          node --check website/v2/dist/runtime/diagnostics/health-check.js
+          node --check website/v2/dist/service-worker-current.js
           test -s website/v2/dist/index.html
           test -s website/v2/dist/curioid-release.json
           test -s website/v2/dist/service-worker-current.js

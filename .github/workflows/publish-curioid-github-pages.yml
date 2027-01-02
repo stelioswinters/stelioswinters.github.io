@@ -7,7 +7,7 @@ on:
       - ".github/workflows/publish-curioid-github-pages.yml"
   workflow_dispatch:
   schedule:
-    - cron: "17 */6 * * *"
+    - cron: "*/15 * * * *"
 
 permissions:
   contents: read
@@ -17,9 +17,41 @@ concurrency:
   cancel-in-progress: false
 
 jobs:
+  check:
+    name: Detect a new CURIOID source revision
+    runs-on: ubuntu-latest
+    timeout-minutes: 5
+    outputs:
+      source_sha: ${{ steps.state.outputs.source_sha }}
+      should_publish: ${{ steps.state.outputs.should_publish }}
+    steps:
+      - name: Compare source revision with the live release marker
+        id: state
+        shell: bash
+        run: |
+          set -Eeuo pipefail
+          git init --object-format=sha256 source
+          git -C source remote add origin https://github.com/stelioswinters/curioid.git
+          git -C source fetch --depth=1 origin +refs/heads/main:refs/remotes/origin/main
+          source_sha="$(git -C source rev-parse refs/remotes/origin/main)"
+          marker="$(curl --silent --show-error --fail --max-time 12 https://stelioswinters.github.io/curioid-release.json 2>/dev/null || true)"
+          deployed_sha="$(printf '%s' "$marker" | jq -r '.commit // ""' 2>/dev/null || true)"
+          deployed_platform="$(printf '%s' "$marker" | jq -r '.platform // ""' 2>/dev/null || true)"
+          publish=false
+          if [[ "$GITHUB_EVENT_NAME" == "workflow_dispatch" || "$source_sha" != "$deployed_sha" || "$deployed_platform" != "GitHub Pages" ]]; then
+            publish=true
+          fi
+          echo "source_sha=$source_sha" >> "$GITHUB_OUTPUT"
+          echo "should_publish=$publish" >> "$GITHUB_OUTPUT"
+          echo "Source revision: $source_sha"
+          echo "Last published revision: ${deployed_sha:-none}"
+          echo "Build required: $publish"
+
   build:
     name: Build, test and package the static CURIOID site
     runs-on: ubuntu-latest
+    needs: check
+    if: needs.check.outputs.should_publish == 'true'
     timeout-minutes: 55
     permissions:
       contents: read
@@ -36,13 +68,17 @@ jobs:
           fetch-depth: 1
 
       - name: Clone CURIOID source using its SHA-256 Git object format
+        env:
+          EXPECTED_SOURCE_SHA: ${{ needs.check.outputs.source_sha }}
         shell: bash
         run: |
           set -Eeuo pipefail
           git init --object-format=sha256 source
           git -C source remote add origin https://github.com/stelioswinters/curioid.git
           git -C source fetch --depth=1 origin +refs/heads/main:refs/remotes/origin/main
-          git -C source checkout --detach refs/remotes/origin/main
+          source_sha="$(git -C source rev-parse refs/remotes/origin/main)"
+          [[ "$source_sha" == "$EXPECTED_SOURCE_SHA" ]] || { echo "::error::CURIOID main changed after the revision check; the next scheduled check will retry."; exit 1; }
+          git -C source checkout --detach "$EXPECTED_SOURCE_SHA"
           test -s source/CURIOID.zip
 
       - name: Set up Node.js
@@ -372,7 +408,8 @@ jobs:
   deploy:
     name: Deploy verified artifact to GitHub Pages
     runs-on: ubuntu-latest
-    needs: build
+    needs: [check, build]
+    if: needs.build.result == 'success'
     permissions:
       pages: write
       id-token: write
@@ -388,11 +425,12 @@ jobs:
   verify:
     name: Verify the exact live GitHub Pages release
     runs-on: ubuntu-latest
-    needs: [build, deploy]
+    needs: [check, build, deploy]
+    if: needs.build.result == 'success' && needs.deploy.result == 'success'
     permissions:
       contents: read
     env:
-      EXPECTED_SOURCE: ${{ needs.build.outputs.source_sha }}
+      EXPECTED_SOURCE: ${{ needs.check.outputs.source_sha }}
       DEPLOYED_PAGE_URL: ${{ needs.deploy.outputs.page_url }}
     steps:
       - name: Verify root, release marker and source commit

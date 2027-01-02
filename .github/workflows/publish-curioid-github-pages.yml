@@ -1,4 +1,4 @@
-name: Publish CURIOID on GitHub Pages (QOL host normalized)
+name: Publish CURIOID on GitHub Pages (canonical custom domain)
 
 on:
   push:

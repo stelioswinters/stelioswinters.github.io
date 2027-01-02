@@ -46,7 +46,7 @@ jobs:
         with:
           node-version: 26.13.0
 
-      - name: Build and fully test CURIOID
+      - name: Build and verify static GitHub Pages output
         id: build
         working-directory: source
         shell: bash

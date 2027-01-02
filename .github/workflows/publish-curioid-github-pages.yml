@@ -139,7 +139,7 @@ jobs:
             })
             .map(match => "'" + sha256(match[2]) + "'");
           const styles = [...html.matchAll(/<style\b[^>]*>([\s\S]*?)<\/style\s*>/gi)]
-            .map(match => "'" + sha256(match[1]) + "');
+            .map(match => "'" + sha256(match[1]) + "'");
           if (!scripts.length || !styles.length) throw new Error('Creator page must retain its reviewed inline script and style blocks.');
           const frameGuard = fs.readFileSync('source/website/v2/dist/github-pages-frame-guard.js');
           const guardSri = 'sha384-' + createHash('sha384').update(frameGuard).digest('base64');
